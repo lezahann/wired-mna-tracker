@@ -186,15 +186,15 @@ function renderCalendar() {
     const outOfMonth = d.getMonth() !== currentMonth.getMonth();
     const cell = document.createElement("div");
     cell.className = "cal-day" + (outOfMonth ? " out-of-month" : "");
-    const evt = state.events.find((e) => e.date === iso);
+    const dayEvents = state.events.filter((e) => e.date === iso);
     const dueItems = prodItems.filter((p) => {
       if (p.status === "Approved" || p.status === "Completed") return false;
       if (!p.airDate) return false;
       const produceBy = toISO(new Date(fromISO(p.airDate).getTime() - (p.leadDays || 0) * 86400000));
       return produceBy === iso;
     });
-    cell.innerHTML = `<div class="daynum">${d.getDate()}</div>${evt ? `<div class="evt">${evt.text}</div>` : ""}${dueItems.map((p) => `<div class="evt prod-due">${p.taskName || "(task)"}${p.assignedTo ? " — " + p.assignedTo : ""}</div>`).join("")}`;
-    cell.addEventListener("click", () => openEventModal(iso, evt));
+    cell.innerHTML = `<div class="daynum">${d.getDate()}</div>${dayEvents.map((e) => `<div class="evt">${e.text}</div>`).join("")}${dueItems.map((p) => `<div class="evt prod-due">${p.taskName || "(task)"}${p.assignedTo ? " — " + p.assignedTo : ""}</div>`).join("")}`;
+    cell.addEventListener("click", () => openEventModal(iso));
     grid.appendChild(cell);
   }
 }
@@ -245,38 +245,67 @@ $("#editMonthBtn").addEventListener("click", () => {
   });
 });
 
-function openEventModal(iso, existing) {
+function eventRowHTML(e) {
+  return `
+    <div class="role-row event-row" data-id="${e.id}" style="grid-template-columns: 1fr auto auto;">
+      <input type="text" class="eRowText" value="${(e.text || "").replace(/"/g, "&quot;")}">
+      <button type="button" class="btn-secondary eRowSave">Save</button>
+      <button type="button" class="eRowDel" title="Delete">✕</button>
+    </div>
+  `;
+}
+
+function openEventModal(iso) {
+  // Multiple events can exist on the same day, so this shows them all as
+  // editable rows, plus a field to add another — rather than a single
+  // edit-or-create form for just one event.
+  const dayEvents = state.events.filter((e) => e.date === iso);
+
   showModal(`
     <h2>${iso}</h2>
-    <label>Event text</label>
-    <input id="eText" value="${existing ? existing.text.replace(/"/g, "&quot;") : ""}" placeholder="e.g. SOUTH Reel — Jhona">
+    <div id="eventRows">${dayEvents.map(eventRowHTML).join("")}</div>
+    <label>Add new event</label>
+    <div style="display:flex; gap:6px;">
+      <input id="eNewText" placeholder="e.g. SOUTH Reel — Jhona" style="flex:1;">
+      <button class="btn-secondary" id="eAddBtn" type="button">Add</button>
+    </div>
     <div class="modal-actions">
-      ${existing ? '<button class="btn-secondary" id="eDelete" type="button">Delete</button>' : "<span></span>"}
-      <div>
-        <button class="btn-secondary" id="eCancel" type="button">Cancel</button>
-        <button class="btn-primary" id="eSave" type="button">Save</button>
-      </div>
+      <span></span>
+      <button class="btn-secondary" id="eCancel" type="button">Close</button>
     </div>
   `, (modal) => {
+    function bindRows() {
+      modal.querySelectorAll(".event-row").forEach((row) => {
+        const id = row.dataset.id;
+        const input = row.querySelector(".eRowText");
+        row.querySelector(".eRowSave").onclick = async () => {
+          const text = input.value.trim();
+          if (!text) return;
+          await updateDoc(doc(db, "events", id), { text });
+        };
+        row.querySelector(".eRowDel").onclick = async () => {
+          if (!confirm("Delete this event?")) return;
+          await deleteDoc(doc(db, "events", id));
+          row.remove();
+        };
+      });
+    }
+    bindRows();
+
     modal.querySelector("#eCancel").addEventListener("click", closeModal);
-    modal.querySelector("#eSave").addEventListener("click", async () => {
-      const text = modal.querySelector("#eText").value.trim();
+    modal.querySelector("#eAddBtn").addEventListener("click", async () => {
+      const input = modal.querySelector("#eNewText");
+      const text = input.value.trim();
       if (!text) return;
-      if (existing) {
-        await updateDoc(doc(db, "events", existing.id), { date: iso, text });
-      } else {
-        await addDoc(collection(db, "events"), { date: iso, text });
-      }
-      closeModal();
-    });
-    const del = modal.querySelector("#eDelete");
-    if (del) del.addEventListener("click", async () => {
-      await deleteDoc(doc(db, "events", existing.id));
-      closeModal();
+      const ref = await addDoc(collection(db, "events"), { date: iso, text });
+      input.value = "";
+      const container = modal.querySelector("#eventRows");
+      container.insertAdjacentHTML("beforeend", eventRowHTML({ id: ref.id, text }));
+      bindRows();
     });
   });
 }
-$("#addEventBtn").addEventListener("click", () => openEventModal(toISO(new Date()), null));
+$("#addEventBtn").addEventListener("click", () => openEventModal(toISO(new Date())));
 
 // ===================== WEEKLY ROSTER VIEW =====================
 function weekDateDisplay(wk) {
