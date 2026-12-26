@@ -389,11 +389,34 @@ function renderRoster() {
         <table class="task-table">
           <thead><tr><th>Task</th><th>Person In-Charge</th><th>Assistant PIC</th></tr></thead>
           <tbody>
-            ${tasks.map((t) => `<tr><td>${t.role}</td><td>${t.pic || ""}</td><td>${t.assistant || ""}</td></tr>`).join("")}
+            ${tasks.map((t, ti) => `
+              <tr><td>${t.role}</td><td>${t.pic || ""}</td><td>${t.assistant || ""}</td></tr>
+              ${(t.checklist || []).length ? `
+                <tr class="checklist-row"><td colspan="3">
+                  <div class="checklist-view">
+                    ${t.checklist.map((c, ci) => `
+                      <label class="checklist-item ${c.done ? "done" : ""}">
+                        <input type="checkbox" data-ti="${ti}" data-ci="${ci}" ${c.done ? "checked" : ""}>
+                        ${c.text || "(untitled item)"}
+                      </label>
+                    `).join("")}
+                  </div>
+                </td></tr>
+              ` : ""}
+            `).join("")}
           </tbody>
         </table>
       </div>
     `;
+    card.querySelectorAll(".checklist-view input[type=checkbox]").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        const ti = Number(cb.dataset.ti);
+        const ci = Number(cb.dataset.ci);
+        const newTasks = JSON.parse(JSON.stringify(w.tasks || []));
+        newTasks[ti].checklist[ci].done = cb.checked;
+        await updateDoc(doc(db, "weeks", w.id), { tasks: newTasks });
+      });
+    });
     card.querySelector('[data-act="edit"]').addEventListener("click", () => openWeekModal(w));
     card.querySelector('[data-act="del"]').addEventListener("click", async () => {
       if (await confirmDialog(`Delete Week ${w.wk}?`)) await deleteDoc(doc(db, "weeks", w.id));
@@ -403,7 +426,10 @@ function renderRoster() {
 }
 
 function emptyTask(role = "") {
-  return { role, pic: "", assistant: "" };
+  return { role, pic: "", assistant: "", checklist: [] };
+}
+function emptyChecklistItem() {
+  return { text: "", done: false };
 }
 function emptySegment() {
   // A segment is just "what's being covered this Sunday" (name + topic).
@@ -424,12 +450,24 @@ function segmentFormHTML(seg, segIdx) {
   `;
 }
 function taskRowHTML(t, ti) {
+  const checklist = t.checklist || [];
   return `
     <div class="role-row" data-task="${ti}">
       <select class="taskRole">${roleOptions(t.role)}</select>
       <select class="taskPic"><option value="">—</option>${nameOptions(t.pic)}</select>
       <select class="taskAssist"><option value="">—</option>${nameOptions(t.assistant)}</select>
       <button type="button" class="delTaskRow">✕</button>
+    </div>
+    <div class="task-checklist-edit" data-task="${ti}">
+      <div class="checklist-edit-items">
+        ${checklist.map((c, ci) => `
+          <div class="checklist-edit-row" data-ci="${ci}">
+            <input type="text" class="clItemText" value="${(c.text || "").replace(/"/g, "&quot;")}" placeholder="e.g. Song Lyrics slide">
+            <button type="button" class="delChecklistItem">✕</button>
+          </div>
+        `).join("")}
+      </div>
+      <button type="button" class="addChecklistItem">+ checklist item</button>
     </div>
   `;
 }
@@ -498,11 +536,20 @@ function openWeekModal(existing) {
     function syncTasksFromDOM() {
       modal.querySelectorAll("#weekTaskRows .role-row").forEach((rowEl, ti) => {
         if (!tasks[ti]) return;
+        const oldChecklist = tasks[ti].checklist || [];
         tasks[ti] = {
           role: rowEl.querySelector(".taskRole").value,
           pic: rowEl.querySelector(".taskPic").value,
           assistant: rowEl.querySelector(".taskAssist").value,
+          checklist: oldChecklist,
         };
+        const checklistEl = rowEl.nextElementSibling; // the matching .task-checklist-edit
+        if (checklistEl && checklistEl.classList.contains("task-checklist-edit")) {
+          checklistEl.querySelectorAll(".checklist-edit-row").forEach((rowEl2, ci) => {
+            if (!tasks[ti].checklist[ci]) return;
+            tasks[ti].checklist[ci].text = rowEl2.querySelector(".clItemText").value;
+          });
+        }
       });
     }
 
@@ -518,6 +565,20 @@ function openWeekModal(existing) {
         const row = e.target.closest(".role-row");
         const ti = Number(row.dataset.task);
         tasks.splice(ti, 1);
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .addChecklistItem").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".task-checklist-edit").dataset.task);
+        tasks[ti].checklist = tasks[ti].checklist || [];
+        tasks[ti].checklist.push(emptyChecklistItem());
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .delChecklistItem").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".task-checklist-edit").dataset.task);
+        const ci = Number(e.target.closest(".checklist-edit-row").dataset.ci);
+        tasks[ti].checklist.splice(ci, 1);
         renderTasks();
       });
     }
