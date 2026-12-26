@@ -58,6 +58,32 @@ $("#modalBackdrop").addEventListener("click", (e) => {
   if (e.target.id === "modalBackdrop") closeModal();
 });
 
+// Styled replacement for the browser's native confirm() box. Uses its own
+// standalone overlay (not the shared #modalBackdrop) so it can safely pop up
+// on top of an already-open modal (e.g. deleting an event row from inside
+// the "edit day" modal) without clobbering that modal's content.
+function confirmDialog(message, { okText = "Delete", cancelText = "Cancel", danger = true } = {}) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.className = "modal-backdrop open";
+    overlay.style.zIndex = "999";
+    overlay.innerHTML = `
+      <div class="modal" style="max-width:360px;">
+        <p style="margin:0 0 20px; font-size:14px; line-height:1.4;">${message}</p>
+        <div class="modal-actions">
+          <button class="btn-secondary" id="cdCancel" type="button">${cancelText}</button>
+          <button class="btn-primary" id="cdOk" type="button" style="${danger ? "background:#c0392b;" : ""}">${okText}</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const cleanup = (result) => { overlay.remove(); resolve(result); };
+    overlay.querySelector("#cdCancel").addEventListener("click", () => cleanup(false));
+    overlay.querySelector("#cdOk").addEventListener("click", () => cleanup(true));
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) cleanup(false); });
+  });
+}
+
 // ===================== tab navigation =====================
 $all(".tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -284,7 +310,7 @@ function openEventModal(iso) {
           await updateDoc(doc(db, "events", id), { text });
         };
         row.querySelector(".eRowDel").onclick = async () => {
-          if (!confirm("Delete this event?")) return;
+          if (!(await confirmDialog("Delete this event?"))) return;
           await deleteDoc(doc(db, "events", id));
           row.remove();
         };
@@ -346,7 +372,7 @@ function renderRoster() {
     `;
     card.querySelector('[data-act="edit"]').addEventListener("click", () => openWeekModal(w));
     card.querySelector('[data-act="del"]').addEventListener("click", async () => {
-      if (confirm(`Delete Week ${w.wk}?`)) await deleteDoc(doc(db, "weeks", w.id));
+      if (await confirmDialog(`Delete Week ${w.wk}?`)) await deleteDoc(doc(db, "weeks", w.id));
     });
     list.appendChild(card);
   });
@@ -367,7 +393,7 @@ function segmentFormHTML(seg, segIdx) {
       <label>Topic</label>
       <input type="text" class="segTopic" value="${(seg.topic || "").replace(/"/g, "&quot;")}">
       <label>Tasks</label>
-      <div class="role-row role-row-header">
+      <div class="role-row-header">
         <span>Task / Role</span><span>Person In-Charge</span><span>Assistant PIC</span><span></span>
       </div>
       <div class="taskRows">
@@ -529,7 +555,7 @@ function renderProduction() {
     `;
     tr.querySelector('[data-act="edit"]').addEventListener("click", () => openProdModal(p));
     tr.querySelector('[data-act="del"]').addEventListener("click", async () => {
-      if (confirm("Delete this item?")) await deleteDoc(doc(db, "production", p.id));
+      if (await confirmDialog("Delete this item?")) await deleteDoc(doc(db, "production", p.id));
     });
     body.appendChild(tr);
   });

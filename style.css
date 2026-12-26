@@ -209,5 +209,10 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--navy); }
 .modal .modal-actions { display: flex; justify-content: space-between; margin-top: 18px; gap: 10px; }
 .modal .role-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
 .modal .role-row button { background: none; border: none; color: #c0392b; cursor: pointer; font-size: 14px; }
-.modal .role-row-header { margin: 2px 0 6px; }
+.modal .role-row-header {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr auto;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
 .modal .role-row-header span { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
