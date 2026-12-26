@@ -99,6 +99,7 @@ const state = {
   teamRoster: [],
   taskRoles: [],
   segments: [],
+  campuses: [],
   seasonStart: "2026-01-04",
   weeks: [],
   events: [],
@@ -117,6 +118,10 @@ function listenSettings() {
   onSnapshot(doc(db, "settings", "segments"), (snap) => {
     state.segments = snap.exists() ? snap.data().names || [] : [];
     renderChipList("segList", state.segments, "segments", "names");
+  });
+  onSnapshot(doc(db, "settings", "campuses"), (snap) => {
+    state.campuses = snap.exists() ? snap.data().names || [] : [];
+    renderChipList("campusList", state.campuses, "campuses", "names");
   });
   onSnapshot(doc(db, "settings", "general"), (snap) => {
     state.seasonStart = snap.exists() ? snap.data().seasonStart || state.seasonStart : state.seasonStart;
@@ -163,6 +168,12 @@ $("#segForm").addEventListener("submit", async (e) => {
   await addSettingItem("segments", "names", state.segments, input.value);
   input.value = "";
 });
+$("#campusForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#campusNameInput");
+  await addSettingItem("campuses", "names", state.campuses, input.value);
+  input.value = "";
+});
 
 $("#seasonStart").addEventListener("change", async (e) => {
   await setDoc(doc(db, "settings", "general"), { seasonStart: e.target.value }, { merge: true });
@@ -176,6 +187,9 @@ function roleOptions(selected) {
 }
 function segmentOptions(selected) {
   return state.segments.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${s}</option>`).join("");
+}
+function campusOptions(selected) {
+  return state.campuses.map((c) => `<option value="${c}" ${c === selected ? "selected" : ""}>${c}</option>`).join("");
 }
 
 // ===================== CALENDAR VIEW =====================
@@ -674,6 +688,7 @@ function renderProduction() {
     tr.innerHTML = `
       <td>${p.taskName || ""}</td>
       <td>${p.segment || ""}${p.topic ? " — " + p.topic : ""}</td>
+      <td>${p.campus || ""}</td>
       <td>${p.assignedTo || ""}</td>
       <td>${p.airDate || ""}</td>
       <td>${p.leadDays ?? ""}</td>
@@ -693,7 +708,7 @@ function renderProduction() {
 }
 function openProdModal(existing) {
   const p = existing || {
-    taskName: "", segment: "", topic: "", assignedTo: "", airDate: toISO(new Date()),
+    taskName: "", segment: "", topic: "", campus: "", assignedTo: "", airDate: toISO(new Date()),
     leadDays: 7, priority: "Medium", status: "Not Started", driveLink: "", notes: "",
   };
   showModal(`
@@ -704,8 +719,10 @@ function openProdModal(existing) {
     <select id="pSeg">${segmentOptions(p.segment)}</select>
     <label>Related event / topic</label>
     <input id="pTopic" value="${(p.topic || "").replace(/"/g, "&quot;")}">
+    <label>Assigned campus</label>
+    <select id="pCampus"><option value="">—</option>${campusOptions(p.campus)}</select>
     <label>Assigned person</label>
-    <select id="pAssigned"><option value="">—</option>${nameOptions(p.assignedTo)}</select>
+    <input id="pAssigned" value="${(p.assignedTo || "").replace(/"/g, "&quot;")}" placeholder="Type a name">
     <label>Air date (when it's needed)</label>
     <input type="date" id="pAir" value="${p.airDate}">
     <label>Lead time (days before air date)</label>
@@ -733,6 +750,7 @@ function openProdModal(existing) {
         taskName: modal.querySelector("#pName").value,
         segment: modal.querySelector("#pSeg").value,
         topic: modal.querySelector("#pTopic").value,
+        campus: modal.querySelector("#pCampus").value,
         assignedTo: modal.querySelector("#pAssigned").value,
         airDate: modal.querySelector("#pAir").value,
         leadDays: Number(modal.querySelector("#pLead").value),
