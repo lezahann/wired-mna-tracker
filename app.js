@@ -187,7 +187,13 @@ function renderCalendar() {
     const cell = document.createElement("div");
     cell.className = "cal-day" + (outOfMonth ? " out-of-month" : "");
     const evt = state.events.find((e) => e.date === iso);
-    cell.innerHTML = `<div class="daynum">${d.getDate()}</div>${evt ? `<div class="evt">${evt.text}</div>` : ""}`;
+    const dueItems = prodItems.filter((p) => {
+      if (p.status === "Approved" || p.status === "Completed") return false;
+      if (!p.airDate) return false;
+      const produceBy = toISO(new Date(fromISO(p.airDate).getTime() - (p.leadDays || 0) * 86400000));
+      return produceBy === iso;
+    });
+    cell.innerHTML = `<div class="daynum">${d.getDate()}</div>${evt ? `<div class="evt">${evt.text}</div>` : ""}${dueItems.map((p) => `<div class="evt prod-due">${p.taskName || "(task)"}${p.assignedTo ? " — " + p.assignedTo : ""}</div>`).join("")}`;
     cell.addEventListener("click", () => openEventModal(iso, evt));
     grid.appendChild(cell);
   }
@@ -332,6 +338,9 @@ function segmentFormHTML(seg, segIdx) {
       <label>Topic</label>
       <input type="text" class="segTopic" value="${(seg.topic || "").replace(/"/g, "&quot;")}">
       <label>Tasks</label>
+      <div class="role-row role-row-header">
+        <span>Task / Role</span><span>Person In-Charge</span><span>Assistant PIC</span><span></span>
+      </div>
       <div class="taskRows">
         ${seg.tasks.map((t, ti) => taskRowHTML(t, ti)).join("")}
       </div>
@@ -377,26 +386,34 @@ function openWeekModal(existing) {
 
     function rebindTaskRowButtons(segEl, segIdx) {
       segEl.querySelectorAll(".addTaskRow").forEach((b) => b.onclick = () => {
+        syncFromDOM();
         segments[segIdx].tasks.push(emptyTask());
-        rerender();
+        renderSegments();
       });
       segEl.querySelectorAll(".delTaskRow").forEach((b) => b.onclick = (e) => {
+        syncFromDOM();
         const row = e.target.closest(".role-row");
         const ti = Number(row.dataset.task);
         segments[segIdx].tasks.splice(ti, 1);
-        rerender();
+        renderSegments();
       });
       segEl.querySelector(".removeSeg").onclick = () => {
+        syncFromDOM();
         segments.splice(segIdx, 1);
-        rerender();
+        renderSegments();
       };
     }
 
+    // Reads current form values back into the `segments` array. Only safe to
+    // call when the DOM still has exactly one .seg-edit / .role-row per
+    // entry in `segments` (i.e. before any add/remove changes the array length).
     function syncFromDOM() {
       modal.querySelectorAll(".seg-edit").forEach((segEl, segIdx) => {
+        if (!segments[segIdx]) return;
         segments[segIdx].segment = segEl.querySelector(".segSelect").value;
         segments[segIdx].topic = segEl.querySelector(".segTopic").value;
         segEl.querySelectorAll(".role-row").forEach((rowEl, ti) => {
+          if (!segments[segIdx].tasks[ti]) return;
           segments[segIdx].tasks[ti] = {
             role: rowEl.querySelector(".taskRole").value,
             pic: rowEl.querySelector(".taskPic").value,
@@ -406,8 +423,10 @@ function openWeekModal(existing) {
       });
     }
 
-    function rerender() {
-      syncFromDOM();
+    // Rebuilds the segment form HTML from the current `segments` array.
+    // Does NOT read the DOM first — call syncFromDOM() beforehand if you
+    // need to capture in-progress edits before a structural change.
+    function renderSegments() {
       const container = modal.querySelector("#segsContainer");
       container.innerHTML = segments.map((s, i) => segmentFormHTML(s, i)).join("");
       container.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindTaskRowButtons(segEl, i));
@@ -418,7 +437,7 @@ function openWeekModal(existing) {
     modal.querySelector("#addSegBtn").addEventListener("click", () => {
       syncFromDOM();
       segments.push(emptySegment());
-      rerender();
+      renderSegments();
     });
 
     modal.querySelector("#wCancel").addEventListener("click", closeModal);
@@ -448,21 +467,34 @@ function listenRoster() {
 }
 
 // ===================== PRODUCTION SCHEDULE VIEW =====================
+const PROD_STATUSES = ["Not Started", "In Progress", "For Review", "For Revision", "Approved", "Completed"];
+const PROD_PRIORITIES = ["Low", "Medium", "High"];
 let prodItems = [];
 function renderProduction() {
   const body = $("#prodBody");
   body.innerHTML = "";
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
   prodItems.forEach((p) => {
     const produceBy = p.airDate ? toISO(new Date(fromISO(p.airDate).getTime() - (p.leadDays || 0) * 86400000)) : "";
     const statusClass = "status-" + (p.status || "Not Started").replace(/\s/g, "-");
+    const isDone = p.status === "Approved" || p.status === "Completed";
+    let daysLeft = null;
+    if (produceBy) {
+      daysLeft = Math.round((fromISO(produceBy) - today) / 86400000);
+    }
+    const dueSoon = !isDone && daysLeft !== null && daysLeft <= 7;
     const tr = document.createElement("tr");
     tr.innerHTML = `
-      <td>${p.segment || ""}</td>
-      <td>${p.topic || ""}</td>
+      <td>${p.taskName || ""}</td>
+      <td>${p.segment || ""}${p.topic ? " — " + p.topic : ""}</td>
+      <td>${p.assignedTo || ""}</td>
       <td>${p.airDate || ""}</td>
       <td>${p.leadDays ?? ""}</td>
-      <td>${produceBy}</td>
+      <td class="${dueSoon ? "deadline-soon" : ""}">${produceBy}${dueSoon ? (daysLeft < 0 ? " (overdue)" : ` (${daysLeft}d left)`) : ""}</td>
+      <td>${p.priority || ""}</td>
       <td><span class="status-pill ${statusClass}">${p.status || "Not Started"}</span></td>
+      <td>${p.driveLink ? `<a href="${p.driveLink}" target="_blank" rel="noopener">Link</a>` : ""}</td>
       <td>${p.notes || ""}</td>
       <td><button data-act="edit">Edit</button> <button data-act="del">Del</button></td>
     `;
@@ -474,22 +506,35 @@ function renderProduction() {
   });
 }
 function openProdModal(existing) {
-  const p = existing || { segment: "", topic: "", airDate: toISO(new Date()), leadDays: 7, status: "Not Started", notes: "" };
+  const p = existing || {
+    taskName: "", segment: "", topic: "", assignedTo: "", airDate: toISO(new Date()),
+    leadDays: 7, priority: "Medium", status: "Not Started", driveLink: "", notes: "",
+  };
   showModal(`
     <h2>${existing ? "Edit" : "Add"} production item</h2>
-    <label>Segment</label>
+    <label>Task name</label>
+    <input id="pName" value="${(p.taskName || "").replace(/"/g, "&quot;")}" placeholder="e.g. Weekly service art card">
+    <label>Related segment</label>
     <select id="pSeg">${segmentOptions(p.segment)}</select>
-    <label>Topic</label>
+    <label>Related event / topic</label>
     <input id="pTopic" value="${(p.topic || "").replace(/"/g, "&quot;")}">
-    <label>Air date</label>
+    <label>Assigned person</label>
+    <select id="pAssigned"><option value="">—</option>${nameOptions(p.assignedTo)}</select>
+    <label>Air date (when it's needed)</label>
     <input type="date" id="pAir" value="${p.airDate}">
-    <label>Lead time (days)</label>
+    <label>Lead time (days before air date)</label>
     <input type="number" id="pLead" value="${p.leadDays}">
+    <label>Priority</label>
+    <select id="pPriority">
+      ${PROD_PRIORITIES.map((s) => `<option ${s === p.priority ? "selected" : ""}>${s}</option>`).join("")}
+    </select>
     <label>Status</label>
     <select id="pStatus">
-      ${["Not Started", "In Progress", "Done"].map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}
+      ${PROD_STATUSES.map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}
     </select>
-    <label>Notes</label>
+    <label>Google Drive link (output)</label>
+    <input id="pDrive" value="${(p.driveLink || "").replace(/"/g, "&quot;")}" placeholder="https://drive.google.com/...">
+    <label>Remarks / notes</label>
     <textarea id="pNotes">${p.notes || ""}</textarea>
     <div class="modal-actions">
       <button class="btn-secondary" id="pCancel" type="button">Cancel</button>
@@ -499,11 +544,15 @@ function openProdModal(existing) {
     modal.querySelector("#pCancel").addEventListener("click", closeModal);
     modal.querySelector("#pSave").addEventListener("click", async () => {
       const payload = {
+        taskName: modal.querySelector("#pName").value,
         segment: modal.querySelector("#pSeg").value,
         topic: modal.querySelector("#pTopic").value,
+        assignedTo: modal.querySelector("#pAssigned").value,
         airDate: modal.querySelector("#pAir").value,
         leadDays: Number(modal.querySelector("#pLead").value),
+        priority: modal.querySelector("#pPriority").value,
         status: modal.querySelector("#pStatus").value,
+        driveLink: modal.querySelector("#pDrive").value,
         notes: modal.querySelector("#pNotes").value,
       };
       if (existing) {
@@ -521,6 +570,7 @@ function listenProduction() {
   onSnapshot(collection(db, "production"), (snap) => {
     prodItems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderProduction();
+    renderCalendar(); // production deadlines also show up on the Master Calendar
   });
 }
 
