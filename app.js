@@ -129,15 +129,21 @@ function listenSettings() {
   });
 }
 
+function alphaSort(arr) {
+  return [...arr].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
 function renderChipList(elId, items, settingsDocId, fieldName) {
   const el = document.getElementById(elId);
   el.innerHTML = "";
-  items.forEach((item, idx) => {
+  alphaSort(items).forEach((item) => {
     const chip = document.createElement("div");
     chip.className = "chip";
     chip.innerHTML = `<span>${item}</span><button title="remove">✕</button>`;
     chip.querySelector("button").addEventListener("click", async () => {
-      const next = items.filter((_, i) => i !== idx);
+      // Remove by value (not index) since the list is displayed sorted,
+      // not in its underlying stored order.
+      const next = items.filter((x) => x !== item);
       await setDoc(doc(db, "settings", settingsDocId), { [fieldName]: next }, { merge: true });
     });
     el.appendChild(chip);
@@ -180,16 +186,18 @@ $("#seasonStart").addEventListener("change", async (e) => {
 });
 
 function nameOptions(selected) {
-  return state.teamRoster.map((n) => `<option value="${n}" ${n === selected ? "selected" : ""}>${n}</option>`).join("");
+  return alphaSort(state.teamRoster).map((n) => `<option value="${n}" ${n === selected ? "selected" : ""}>${n}</option>`).join("");
 }
 function roleOptions(selected) {
+  // Task Roles keep their stored (Settings) order, not alphabetical — that
+  // order is what determines the default row sequence for a new week.
   return state.taskRoles.map((r) => `<option value="${r}" ${r === selected ? "selected" : ""}>${r}</option>`).join("");
 }
 function segmentOptions(selected) {
   return state.segments.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${s}</option>`).join("");
 }
 function campusOptions(selected) {
-  return state.campuses.map((c) => `<option value="${c}" ${c === selected ? "selected" : ""}>${c}</option>`).join("");
+  return alphaSort(state.campuses).map((c) => `<option value="${c}" ${c === selected ? "selected" : ""}>${c}</option>`).join("");
 }
 
 // ===================== CALENDAR VIEW =====================
@@ -463,21 +471,29 @@ function segmentFormHTML(seg, segIdx) {
     </div>
   `;
 }
-function taskRowHTML(t, ti) {
+function taskRowHTML(t, ti, total) {
   const checklist = t.checklist || [];
   return `
     <div class="role-row" data-task="${ti}">
       <select class="taskRole">${roleOptions(t.role)}</select>
       <select class="taskPic"><option value="">—</option>${nameOptions(t.pic)}</select>
       <select class="taskAssist"><option value="">—</option>${nameOptions(t.assistant)}</select>
-      <button type="button" class="delTaskRow">✕</button>
+      <div class="row-btns">
+        <button type="button" class="moveTaskUp" ${ti === 0 ? "disabled" : ""} title="Move up">▲</button>
+        <button type="button" class="moveTaskDown" ${ti === total - 1 ? "disabled" : ""} title="Move down">▼</button>
+        <button type="button" class="delTaskRow" title="Remove">✕</button>
+      </div>
     </div>
     <div class="task-checklist-edit" data-task="${ti}">
       <div class="checklist-edit-items">
         ${checklist.map((c, ci) => `
           <div class="checklist-edit-row" data-ci="${ci}">
             <input type="text" class="clItemText" value="${(c.text || "").replace(/"/g, "&quot;")}" placeholder="e.g. Song Lyrics slide">
-            <button type="button" class="delChecklistItem">✕</button>
+            <div class="row-btns">
+              <button type="button" class="moveChecklistUp" ${ci === 0 ? "disabled" : ""} title="Move up">▲</button>
+              <button type="button" class="moveChecklistDown" ${ci === checklist.length - 1 ? "disabled" : ""} title="Move down">▼</button>
+              <button type="button" class="delChecklistItem" title="Remove">✕</button>
+            </div>
           </div>
         `).join("")}
       </div>
@@ -492,7 +508,7 @@ function weekTasksHTML(tasks) {
     <div class="role-row-header">
       <span>Task / Role</span><span>Person In-Charge</span><span>Assistant PIC</span><span></span>
     </div>
-    <div id="weekTaskRows">${tasks.map((t, ti) => taskRowHTML(t, ti)).join("")}</div>
+    <div id="weekTaskRows">${tasks.map((t, ti) => taskRowHTML(t, ti, tasks.length)).join("")}</div>
     <button type="button" class="btn-secondary" id="addWeekTaskBtn" style="margin-top:4px;">+ Add task row</button>
   `;
 }
@@ -569,8 +585,14 @@ function openWeekModal(existing) {
 
     function renderTasks() {
       const rows = modal.querySelector("#weekTaskRows");
-      rows.innerHTML = tasks.map((t, ti) => taskRowHTML(t, ti)).join("");
+      rows.innerHTML = tasks.map((t, ti) => taskRowHTML(t, ti, tasks.length)).join("");
       bindTaskRowButtons();
+    }
+
+    function swap(arr, i, j) {
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
     }
 
     function bindTaskRowButtons() {
@@ -579,6 +601,18 @@ function openWeekModal(existing) {
         const row = e.target.closest(".role-row");
         const ti = Number(row.dataset.task);
         tasks.splice(ti, 1);
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .moveTaskUp").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".role-row").dataset.task);
+        if (ti > 0) swap(tasks, ti, ti - 1);
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .moveTaskDown").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".role-row").dataset.task);
+        if (ti < tasks.length - 1) swap(tasks, ti, ti + 1);
         renderTasks();
       });
       modal.querySelectorAll("#weekTaskRows .addChecklistItem").forEach((b) => b.onclick = (e) => {
@@ -593,6 +627,20 @@ function openWeekModal(existing) {
         const ti = Number(e.target.closest(".task-checklist-edit").dataset.task);
         const ci = Number(e.target.closest(".checklist-edit-row").dataset.ci);
         tasks[ti].checklist.splice(ci, 1);
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .moveChecklistUp").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".task-checklist-edit").dataset.task);
+        const ci = Number(e.target.closest(".checklist-edit-row").dataset.ci);
+        if (ci > 0) swap(tasks[ti].checklist, ci, ci - 1);
+        renderTasks();
+      });
+      modal.querySelectorAll("#weekTaskRows .moveChecklistDown").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const ti = Number(e.target.closest(".task-checklist-edit").dataset.task);
+        const ci = Number(e.target.closest(".checklist-edit-row").dataset.ci);
+        if (ci < tasks[ti].checklist.length - 1) swap(tasks[ti].checklist, ci, ci + 1);
         renderTasks();
       });
     }

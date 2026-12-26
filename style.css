@@ -170,6 +170,16 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--navy); }
   background: none; border: none; color: var(--accent); cursor: pointer; font-size: 12px; font-weight: 600; padding: 2px 0;
 }
 
+/* shared move-up / move-down / delete button group */
+.row-btns { display: flex; gap: 2px; align-items: center; }
+.row-btns button {
+  background: none; border: none; cursor: pointer; font-size: 11px; color: var(--muted); padding: 3px 5px; border-radius: 4px;
+}
+.row-btns button:hover:not(:disabled) { background: #eef2f7; color: var(--navy); }
+.row-btns button:disabled { opacity: 0.25; cursor: default; }
+.row-btns button.delTaskRow,
+.row-btns button.delChecklistItem { color: #c0392b; }
+
 /* ---------- production table ---------- */
 .data-table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .data-table th, .data-table td { padding: 9px 12px; font-size: 13px; border-bottom: 1px solid var(--border); text-align: left; }
