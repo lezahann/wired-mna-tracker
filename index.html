@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WIRED Media &amp; Arts — Command Center</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">WIRED <span>Media &amp; Arts</span></div>
+  <nav class="tabs">
+    <button class="tab-btn active" data-view="calendar">Master Calendar</button>
+    <button class="tab-btn" data-view="roster">Weekly Roster</button>
+    <button class="tab-btn" data-view="production">Production Schedule</button>
+    <button class="tab-btn" data-view="settings">Settings</button>
+  </nav>
+  <div class="status" id="connStatus">connecting…</div>
+</header>
+
+<main>
+
+  <!-- ===================== CALENDAR VIEW ===================== -->
+  <section id="view-calendar" class="view active">
+    <div class="cal-header">
+      <button id="prevMonth" class="icon-btn">&larr;</button>
+      <div class="cal-title">
+        <h1 id="calMonthLabel">—</h1>
+        <div class="cal-theme" id="calTheme">—</div>
+        <div class="cal-verse" id="calVerse">—</div>
+      </div>
+      <button id="nextMonth" class="icon-btn">&rarr;</button>
+      <button id="editMonthBtn" class="btn-secondary">Edit theme / verse</button>
+    </div>
+
+    <div class="calendar-grid" id="calendarGrid">
+      <!-- rendered by app.js -->
+    </div>
+
+    <button id="addEventBtn" class="btn-primary floating">+ Add event</button>
+  </section>
+
+  <!-- ===================== WEEKLY ROSTER VIEW ===================== -->
+  <section id="view-roster" class="view">
+    <div class="view-toolbar">
+      <h1>Weekly Roster</h1>
+      <div>
+        <label class="inline-label">Season start (Week 1 Sunday):
+          <input type="date" id="seasonStart">
+        </label>
+        <button id="addWeekBtn" class="btn-primary">+ Add week</button>
+      </div>
+    </div>
+    <div id="rosterList" class="roster-list">
+      <!-- rendered by app.js -->
+    </div>
+  </section>
+
+  <!-- ===================== PRODUCTION SCHEDULE VIEW ===================== -->
+  <section id="view-production" class="view">
+    <div class="view-toolbar">
+      <h1>Production Schedule</h1>
+      <button id="addProdBtn" class="btn-primary">+ Add item</button>
+    </div>
+    <table class="data-table" id="prodTable">
+      <thead>
+        <tr>
+          <th>Segment</th><th>Topic</th><th>Air Date</th><th>Lead (days)</th>
+          <th>Produce-by</th><th>Status</th><th>Notes</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="prodBody"></tbody>
+    </table>
+  </section>
+
+  <!-- ===================== SETTINGS VIEW ===================== -->
+  <section id="view-settings" class="view">
+    <h1>Settings</h1>
+    <p class="muted">Edit these once — they feed every dropdown across the whole site.</p>
+    <div class="settings-grid">
+      <div class="settings-col">
+        <h2>Team Roster</h2>
+        <div id="teamList" class="chip-list"></div>
+        <form id="teamForm" class="inline-form">
+          <input type="text" id="teamNameInput" placeholder="Add a name" required>
+          <button class="btn-secondary" type="submit">Add</button>
+        </form>
+      </div>
+      <div class="settings-col">
+        <h2>Task Roles</h2>
+        <div id="roleList" class="chip-list"></div>
+        <form id="roleForm" class="inline-form">
+          <input type="text" id="roleNameInput" placeholder="Add a role" required>
+          <button class="btn-secondary" type="submit">Add</button>
+        </form>
+      </div>
+      <div class="settings-col">
+        <h2>Segments</h2>
+        <div id="segList" class="chip-list"></div>
+        <form id="segForm" class="inline-form">
+          <input type="text" id="segNameInput" placeholder="Add a segment" required>
+          <button class="btn-secondary" type="submit">Add</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ===================== MODAL (shared) ===================== -->
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal" id="modal">
+    <!-- content injected by app.js -->
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

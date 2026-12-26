@@ -1,0 +1,533 @@
+// =====================================================================
+// WIRED Media & Arts — Command Center
+// Firebase-backed static site. Fill in firebaseConfig below with YOUR
+// own Firebase project's config (see README.md for step-by-step setup).
+// =====================================================================
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getFirestore, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
+  onSnapshot, query, orderBy,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ----------------- 1. FIREBASE CONFIG (wired-mna-tracker project) -----------------
+const firebaseConfig = {
+  apiKey: "AIzaSyDFbIZO7azrC1cZPyQry5niWLvwTtYkliU",
+  authDomain: "wired-mna-tracker.firebaseapp.com",
+  projectId: "wired-mna-tracker",
+  storageBucket: "wired-mna-tracker.firebasestorage.app",
+  messagingSenderId: "919488993589",
+  appId: "1:919488993589:web:1f9516f7fa646bd621147c",
+};
+// ------------------------------------------------------------------
+
+const statusEl = document.getElementById("connStatus");
+let db;
+try {
+  const app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  statusEl.textContent = "connected";
+} catch (e) {
+  statusEl.textContent = "not connected — check firebaseConfig in app.js";
+  console.error(e);
+}
+
+// ===================== small helpers =====================
+const $ = (sel) => document.querySelector(sel);
+const $all = (sel) => Array.from(document.querySelectorAll(sel));
+const pad2 = (n) => String(n).padStart(2, "0");
+const toISO = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const fromISO = (s) => {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const monthKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+
+function showModal(html, onMount) {
+  const backdrop = $("#modalBackdrop");
+  const modal = $("#modal");
+  modal.innerHTML = html;
+  backdrop.classList.add("open");
+  if (onMount) onMount(modal);
+}
+function closeModal() {
+  $("#modalBackdrop").classList.remove("open");
+  $("#modal").innerHTML = "";
+}
+$("#modalBackdrop").addEventListener("click", (e) => {
+  if (e.target.id === "modalBackdrop") closeModal();
+});
+
+// ===================== tab navigation =====================
+$all(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $all(".tab-btn").forEach((b) => b.classList.remove("active"));
+    $all(".view").forEach((v) => v.classList.remove("active"));
+    btn.classList.add("active");
+    $(`#view-${btn.dataset.view}`).classList.add("active");
+  });
+});
+
+// ===================== shared settings (cached) =====================
+const state = {
+  teamRoster: [],
+  taskRoles: [],
+  segments: [],
+  seasonStart: "2026-01-04",
+  weeks: [],
+  events: [],
+  monthDoc: { theme: "", verse: "" },
+};
+
+function listenSettings() {
+  onSnapshot(doc(db, "settings", "teamRoster"), (snap) => {
+    state.teamRoster = snap.exists() ? snap.data().names || [] : [];
+    renderChipList("teamList", state.teamRoster, "teamRoster", "names");
+  });
+  onSnapshot(doc(db, "settings", "taskRoles"), (snap) => {
+    state.taskRoles = snap.exists() ? snap.data().roles || [] : [];
+    renderChipList("roleList", state.taskRoles, "taskRoles", "roles");
+  });
+  onSnapshot(doc(db, "settings", "segments"), (snap) => {
+    state.segments = snap.exists() ? snap.data().names || [] : [];
+    renderChipList("segList", state.segments, "segments", "names");
+  });
+  onSnapshot(doc(db, "settings", "general"), (snap) => {
+    state.seasonStart = snap.exists() ? snap.data().seasonStart || state.seasonStart : state.seasonStart;
+    $("#seasonStart").value = state.seasonStart;
+  });
+}
+
+function renderChipList(elId, items, settingsDocId, fieldName) {
+  const el = document.getElementById(elId);
+  el.innerHTML = "";
+  items.forEach((item, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    chip.innerHTML = `<span>${item}</span><button title="remove">✕</button>`;
+    chip.querySelector("button").addEventListener("click", async () => {
+      const next = items.filter((_, i) => i !== idx);
+      await setDoc(doc(db, "settings", settingsDocId), { [fieldName]: next }, { merge: true });
+    });
+    el.appendChild(chip);
+  });
+}
+
+async function addSettingItem(settingsDocId, fieldName, current, value) {
+  if (!value.trim()) return;
+  const next = [...current, value.trim()];
+  await setDoc(doc(db, "settings", settingsDocId), { [fieldName]: next }, { merge: true });
+}
+
+$("#teamForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#teamNameInput");
+  await addSettingItem("teamRoster", "names", state.teamRoster, input.value);
+  input.value = "";
+});
+$("#roleForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#roleNameInput");
+  await addSettingItem("taskRoles", "roles", state.taskRoles, input.value);
+  input.value = "";
+});
+$("#segForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#segNameInput");
+  await addSettingItem("segments", "names", state.segments, input.value);
+  input.value = "";
+});
+
+$("#seasonStart").addEventListener("change", async (e) => {
+  await setDoc(doc(db, "settings", "general"), { seasonStart: e.target.value }, { merge: true });
+});
+
+function nameOptions(selected) {
+  return state.teamRoster.map((n) => `<option value="${n}" ${n === selected ? "selected" : ""}>${n}</option>`).join("");
+}
+function roleOptions(selected) {
+  return state.taskRoles.map((r) => `<option value="${r}" ${r === selected ? "selected" : ""}>${r}</option>`).join("");
+}
+function segmentOptions(selected) {
+  return state.segments.map((s) => `<option value="${s}" ${s === selected ? "selected" : ""}>${s}</option>`).join("");
+}
+
+// ===================== CALENDAR VIEW =====================
+let currentMonth = new Date();
+currentMonth.setDate(1);
+
+function renderCalendar() {
+  $("#calMonthLabel").textContent = currentMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  $("#calTheme").textContent = state.monthDoc.theme || "(no theme set)";
+  $("#calVerse").textContent = state.monthDoc.verse || "";
+
+  const grid = $("#calendarGrid");
+  grid.innerHTML = "";
+  const dows = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  dows.forEach((d) => {
+    const cell = document.createElement("div");
+    cell.className = "cal-dow";
+    cell.textContent = d;
+    grid.appendChild(cell);
+  });
+
+  const firstOfMonth = new Date(currentMonth);
+  const mondayOffset = (firstOfMonth.getDay() + 6) % 7; // 0=Mon
+  const gridStart = new Date(firstOfMonth);
+  gridStart.setDate(gridStart.getDate() - mondayOffset);
+
+  // 5 rows (35 cells) if the month + leading days fit, otherwise 6 rows (42)
+  const totalCells = mondayOffset + daysInMonth(currentMonth) <= 35 ? 35 : 42;
+
+  for (let i = 0; i < totalCells; i++) {
+    const d = new Date(gridStart);
+    d.setDate(d.getDate() + i);
+    const iso = toISO(d);
+    const outOfMonth = d.getMonth() !== currentMonth.getMonth();
+    const cell = document.createElement("div");
+    cell.className = "cal-day" + (outOfMonth ? " out-of-month" : "");
+    const evt = state.events.find((e) => e.date === iso);
+    cell.innerHTML = `<div class="daynum">${d.getDate()}</div>${evt ? `<div class="evt">${evt.text}</div>` : ""}`;
+    cell.addEventListener("click", () => openEventModal(iso, evt));
+    grid.appendChild(cell);
+  }
+}
+function daysInMonth(d) {
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+}
+
+$("#prevMonth").addEventListener("click", () => { currentMonth.setMonth(currentMonth.getMonth() - 1); loadMonth(); });
+$("#nextMonth").addEventListener("click", () => { currentMonth.setMonth(currentMonth.getMonth() + 1); loadMonth(); });
+
+let unsubEvents = null;
+function loadMonth() {
+  const key = monthKey(currentMonth);
+  getDoc(doc(db, "months", key)).then((snap) => {
+    state.monthDoc = snap.exists() ? snap.data() : { theme: "", verse: "" };
+    renderCalendar();
+  });
+  if (unsubEvents) unsubEvents();
+  // simple approach: listen to all events, filter client-side to the visible range
+  unsubEvents = onSnapshot(collection(db, "events"), (snap) => {
+    state.events = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderCalendar();
+  });
+}
+
+$("#editMonthBtn").addEventListener("click", () => {
+  showModal(`
+    <h2>Edit theme &amp; verse — ${currentMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+    <label>Theme</label>
+    <input id="mTheme" value="${state.monthDoc.theme || ""}">
+    <label>Verse</label>
+    <textarea id="mVerse">${state.monthDoc.verse || ""}</textarea>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="mCancel" type="button">Cancel</button>
+      <button class="btn-primary" id="mSave" type="button">Save</button>
+    </div>
+  `, (modal) => {
+    modal.querySelector("#mCancel").addEventListener("click", closeModal);
+    modal.querySelector("#mSave").addEventListener("click", async () => {
+      const key = monthKey(currentMonth);
+      await setDoc(doc(db, "months", key), {
+        theme: modal.querySelector("#mTheme").value,
+        verse: modal.querySelector("#mVerse").value,
+      });
+      closeModal();
+      loadMonth();
+    });
+  });
+});
+
+function openEventModal(iso, existing) {
+  showModal(`
+    <h2>${iso}</h2>
+    <label>Event text</label>
+    <input id="eText" value="${existing ? existing.text.replace(/"/g, "&quot;") : ""}" placeholder="e.g. SOUTH Reel — Jhona">
+    <div class="modal-actions">
+      ${existing ? '<button class="btn-secondary" id="eDelete" type="button">Delete</button>' : "<span></span>"}
+      <div>
+        <button class="btn-secondary" id="eCancel" type="button">Cancel</button>
+        <button class="btn-primary" id="eSave" type="button">Save</button>
+      </div>
+    </div>
+  `, (modal) => {
+    modal.querySelector("#eCancel").addEventListener("click", closeModal);
+    modal.querySelector("#eSave").addEventListener("click", async () => {
+      const text = modal.querySelector("#eText").value.trim();
+      if (!text) return;
+      if (existing) {
+        await updateDoc(doc(db, "events", existing.id), { date: iso, text });
+      } else {
+        await addDoc(collection(db, "events"), { date: iso, text });
+      }
+      closeModal();
+    });
+    const del = modal.querySelector("#eDelete");
+    if (del) del.addEventListener("click", async () => {
+      await deleteDoc(doc(db, "events", existing.id));
+      closeModal();
+    });
+  });
+}
+$("#addEventBtn").addEventListener("click", () => openEventModal(toISO(new Date()), null));
+
+// ===================== WEEKLY ROSTER VIEW =====================
+function weekDateDisplay(wk) {
+  const start = fromISO(state.seasonStart);
+  const d = new Date(start);
+  d.setDate(d.getDate() + (wk - 1) * 7);
+  return toISO(d);
+}
+
+function renderRoster() {
+  const list = $("#rosterList");
+  list.innerHTML = "";
+  const sorted = [...state.weeks].sort((a, b) => a.wk - b.wk);
+  sorted.forEach((w) => {
+    const card = document.createElement("div");
+    card.className = "week-card " + (w.wk % 2 === 1 ? "odd" : "even");
+    const dateStr = w.date || weekDateDisplay(w.wk);
+    card.innerHTML = `
+      <div class="week-head">
+        <span>WK ${w.wk}</span><span>${dateStr}</span>
+        <div class="week-actions">
+          <button data-act="edit">Edit</button>
+          <button data-act="del">Delete</button>
+        </div>
+      </div>
+      ${(w.segments || []).map((seg) => `
+        <div class="seg-block">
+          <div class="seg-title">${seg.segment || "(segment)"}</div>
+          <div class="seg-topic">${seg.topic || ""}</div>
+          <table class="task-table">
+            <thead><tr><th>Task</th><th>Person In-Charge</th><th>Assistant PIC</th></tr></thead>
+            <tbody>
+              ${(seg.tasks || []).map((t) => `<tr><td>${t.role}</td><td>${t.pic || ""}</td><td>${t.assistant || ""}</td></tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      `).join("")}
+    `;
+    card.querySelector('[data-act="edit"]').addEventListener("click", () => openWeekModal(w));
+    card.querySelector('[data-act="del"]').addEventListener("click", async () => {
+      if (confirm(`Delete Week ${w.wk}?`)) await deleteDoc(doc(db, "weeks", w.id));
+    });
+    list.appendChild(card);
+  });
+}
+
+function emptyTask(role = "") {
+  return { role, pic: "", assistant: "" };
+}
+function emptySegment() {
+  return { segment: state.segments[0] || "", topic: "", tasks: state.taskRoles.map((r) => emptyTask(r)) };
+}
+
+function segmentFormHTML(seg, segIdx) {
+  return `
+    <div class="seg-edit" data-seg="${segIdx}" style="border:1px solid #eee;border-radius:8px;padding:10px;margin-bottom:10px;">
+      <label>Segment</label>
+      <select class="segSelect">${segmentOptions(seg.segment)}</select>
+      <label>Topic</label>
+      <input type="text" class="segTopic" value="${(seg.topic || "").replace(/"/g, "&quot;")}">
+      <label>Tasks</label>
+      <div class="taskRows">
+        ${seg.tasks.map((t, ti) => taskRowHTML(t, ti)).join("")}
+      </div>
+      <button type="button" class="btn-secondary addTaskRow" style="margin-top:4px;">+ Add task row</button>
+      <button type="button" class="btn-secondary removeSeg" style="margin-top:4px;float:right;color:#c0392b;">Remove segment</button>
+      <div style="clear:both;"></div>
+    </div>
+  `;
+}
+function taskRowHTML(t, ti) {
+  return `
+    <div class="role-row" data-task="${ti}">
+      <select class="taskRole">${roleOptions(t.role)}</select>
+      <select class="taskPic"><option value="">—</option>${nameOptions(t.pic)}</select>
+      <select class="taskAssist"><option value="">—</option>${nameOptions(t.assistant)}</select>
+      <button type="button" class="delTaskRow">✕</button>
+    </div>
+  `;
+}
+
+function openWeekModal(existing) {
+  const w = existing ? JSON.parse(JSON.stringify(existing)) : {
+    wk: state.weeks.length ? Math.max(...state.weeks.map((x) => x.wk)) + 1 : 1,
+    date: "",
+    segments: [emptySegment()],
+  };
+  if (!w.date) w.date = weekDateDisplay(w.wk);
+
+  showModal(`
+    <h2>${existing ? `Edit Week ${w.wk}` : "Add Week"}</h2>
+    <label>Week #</label>
+    <input type="number" id="wWk" value="${w.wk}" min="1">
+    <label>Date</label>
+    <input type="date" id="wDate" value="${w.date}">
+    <div id="segsContainer">${w.segments.map((s, i) => segmentFormHTML(s, i)).join("")}</div>
+    <button type="button" class="btn-secondary" id="addSegBtn">+ Add segment</button>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="wCancel" type="button">Cancel</button>
+      <button class="btn-primary" id="wSave" type="button">Save week</button>
+    </div>
+  `, (modal) => {
+    let segments = w.segments;
+
+    function rebindTaskRowButtons(segEl, segIdx) {
+      segEl.querySelectorAll(".addTaskRow").forEach((b) => b.onclick = () => {
+        segments[segIdx].tasks.push(emptyTask());
+        rerender();
+      });
+      segEl.querySelectorAll(".delTaskRow").forEach((b) => b.onclick = (e) => {
+        const row = e.target.closest(".role-row");
+        const ti = Number(row.dataset.task);
+        segments[segIdx].tasks.splice(ti, 1);
+        rerender();
+      });
+      segEl.querySelector(".removeSeg").onclick = () => {
+        segments.splice(segIdx, 1);
+        rerender();
+      };
+    }
+
+    function syncFromDOM() {
+      modal.querySelectorAll(".seg-edit").forEach((segEl, segIdx) => {
+        segments[segIdx].segment = segEl.querySelector(".segSelect").value;
+        segments[segIdx].topic = segEl.querySelector(".segTopic").value;
+        segEl.querySelectorAll(".role-row").forEach((rowEl, ti) => {
+          segments[segIdx].tasks[ti] = {
+            role: rowEl.querySelector(".taskRole").value,
+            pic: rowEl.querySelector(".taskPic").value,
+            assistant: rowEl.querySelector(".taskAssist").value,
+          };
+        });
+      });
+    }
+
+    function rerender() {
+      syncFromDOM();
+      const container = modal.querySelector("#segsContainer");
+      container.innerHTML = segments.map((s, i) => segmentFormHTML(s, i)).join("");
+      container.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindTaskRowButtons(segEl, i));
+    }
+
+    modal.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindTaskRowButtons(segEl, i));
+
+    modal.querySelector("#addSegBtn").addEventListener("click", () => {
+      syncFromDOM();
+      segments.push(emptySegment());
+      rerender();
+    });
+
+    modal.querySelector("#wCancel").addEventListener("click", closeModal);
+    modal.querySelector("#wSave").addEventListener("click", async () => {
+      syncFromDOM();
+      const payload = {
+        wk: Number(modal.querySelector("#wWk").value),
+        date: modal.querySelector("#wDate").value,
+        segments,
+      };
+      if (existing) {
+        await updateDoc(doc(db, "weeks", existing.id), payload);
+      } else {
+        await addDoc(collection(db, "weeks"), payload);
+      }
+      closeModal();
+    });
+  });
+}
+$("#addWeekBtn").addEventListener("click", () => openWeekModal(null));
+
+function listenRoster() {
+  onSnapshot(collection(db, "weeks"), (snap) => {
+    state.weeks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderRoster();
+  });
+}
+
+// ===================== PRODUCTION SCHEDULE VIEW =====================
+let prodItems = [];
+function renderProduction() {
+  const body = $("#prodBody");
+  body.innerHTML = "";
+  prodItems.forEach((p) => {
+    const produceBy = p.airDate ? toISO(new Date(fromISO(p.airDate).getTime() - (p.leadDays || 0) * 86400000)) : "";
+    const statusClass = "status-" + (p.status || "Not Started").replace(/\s/g, "-");
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${p.segment || ""}</td>
+      <td>${p.topic || ""}</td>
+      <td>${p.airDate || ""}</td>
+      <td>${p.leadDays ?? ""}</td>
+      <td>${produceBy}</td>
+      <td><span class="status-pill ${statusClass}">${p.status || "Not Started"}</span></td>
+      <td>${p.notes || ""}</td>
+      <td><button data-act="edit">Edit</button> <button data-act="del">Del</button></td>
+    `;
+    tr.querySelector('[data-act="edit"]').addEventListener("click", () => openProdModal(p));
+    tr.querySelector('[data-act="del"]').addEventListener("click", async () => {
+      if (confirm("Delete this item?")) await deleteDoc(doc(db, "production", p.id));
+    });
+    body.appendChild(tr);
+  });
+}
+function openProdModal(existing) {
+  const p = existing || { segment: "", topic: "", airDate: toISO(new Date()), leadDays: 7, status: "Not Started", notes: "" };
+  showModal(`
+    <h2>${existing ? "Edit" : "Add"} production item</h2>
+    <label>Segment</label>
+    <select id="pSeg">${segmentOptions(p.segment)}</select>
+    <label>Topic</label>
+    <input id="pTopic" value="${(p.topic || "").replace(/"/g, "&quot;")}">
+    <label>Air date</label>
+    <input type="date" id="pAir" value="${p.airDate}">
+    <label>Lead time (days)</label>
+    <input type="number" id="pLead" value="${p.leadDays}">
+    <label>Status</label>
+    <select id="pStatus">
+      ${["Not Started", "In Progress", "Done"].map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}
+    </select>
+    <label>Notes</label>
+    <textarea id="pNotes">${p.notes || ""}</textarea>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="pCancel" type="button">Cancel</button>
+      <button class="btn-primary" id="pSave" type="button">Save</button>
+    </div>
+  `, (modal) => {
+    modal.querySelector("#pCancel").addEventListener("click", closeModal);
+    modal.querySelector("#pSave").addEventListener("click", async () => {
+      const payload = {
+        segment: modal.querySelector("#pSeg").value,
+        topic: modal.querySelector("#pTopic").value,
+        airDate: modal.querySelector("#pAir").value,
+        leadDays: Number(modal.querySelector("#pLead").value),
+        status: modal.querySelector("#pStatus").value,
+        notes: modal.querySelector("#pNotes").value,
+      };
+      if (existing) {
+        await updateDoc(doc(db, "production", existing.id), payload);
+      } else {
+        await addDoc(collection(db, "production"), payload);
+      }
+      closeModal();
+    });
+  });
+}
+$("#addProdBtn").addEventListener("click", () => openProdModal(null));
+
+function listenProduction() {
+  onSnapshot(collection(db, "production"), (snap) => {
+    prodItems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderProduction();
+  });
+}
+
+// ===================== boot =====================
+if (db) {
+  listenSettings();
+  listenRoster();
+  listenProduction();
+  loadMonth();
+}
