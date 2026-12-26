@@ -292,7 +292,7 @@ function openEventModal(iso) {
     <div id="eventRows">${dayEvents.map(eventRowHTML).join("")}</div>
     <label>Add new event</label>
     <div style="display:flex; gap:6px;">
-      <input id="eNewText" placeholder="e.g. SOUTH Reel — Jhona" style="flex:1;">
+      <input id="eNewText" placeholder="e.g. Fellowship Night" style="flex:1;">
       <button class="btn-secondary" id="eAddBtn" type="button">Add</button>
     </div>
     <div class="modal-actions">
@@ -570,9 +570,23 @@ $("#rosterShowAllBtn").addEventListener("click", () => {
   renderRoster();
 });
 
+let rosterMonthAutoSet = false;
 function listenRoster() {
   onSnapshot(collection(db, "weeks"), (snap) => {
     state.weeks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // The first time weeks load, jump the month view to wherever your actual
+    // weeks are (closest to today) instead of defaulting to today's real
+    // calendar month, which is often empty and confusing ("No weeks here").
+    if (!rosterMonthAutoSet && state.weeks.length) {
+      rosterMonthAutoSet = true;
+      const today = new Date();
+      const withDates = state.weeks.map((w) => fromISO(w.date || weekDateDisplay(w.wk)));
+      const upcoming = withDates.filter((d) => d >= today).sort((a, b) => a - b)[0];
+      const closest = upcoming || withDates.sort((a, b) => b - a)[0];
+      if (closest) {
+        rosterMonth = new Date(closest.getFullYear(), closest.getMonth(), 1);
+      }
+    }
     renderRoster();
   });
 }

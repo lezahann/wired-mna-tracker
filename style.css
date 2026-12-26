@@ -216,3 +216,60 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--navy); }
   margin: 2px 0 6px;
 }
 .modal .role-row-header span { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; }
+
+/* ---------- mobile ---------- */
+@media (max-width: 700px) {
+  .topbar {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .brand { font-size: 15px; }
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    padding: 7px 11px;
+    font-size: 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .status { display: none; }
+
+  main { padding: 12px; }
+
+  .cal-header { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .cal-title { order: -1; width: 100%; }
+  .cal-title h1 { font-size: 18px; }
+
+  .calendar-grid { font-size: 11px; }
+  .cal-dow { padding: 5px 2px; font-size: 10px; }
+  .cal-day { min-height: 56px; padding: 3px 4px; font-size: 10.5px; }
+  .cal-day .evt { font-size: 9px; padding: 1px 3px; margin-top: 2px; }
+
+  .floating { right: 12px; bottom: 12px; padding: 8px 14px; font-size: 12px; }
+
+  .view-toolbar { flex-direction: column; align-items: stretch; }
+  .view-toolbar > div { display: flex; flex-wrap: wrap; gap: 8px; }
+  .inline-label { display: block; margin: 0 0 6px; }
+
+  .week-card .week-head { flex-wrap: wrap; }
+  .task-table, .data-table { font-size: 11.5px; }
+  .task-table th, .task-table td, .data-table th, .data-table td { padding: 6px 7px; }
+
+  .settings-grid { grid-template-columns: 1fr; }
+
+  .modal { max-width: 94vw; padding: 16px; }
+  .modal .role-row,
+  .modal .role-row-header {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+  }
+  .modal .role-row-header { display: none; } /* column labels don't make sense stacked on mobile */
+}
