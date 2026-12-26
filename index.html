@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WIRED Media &amp; Arts — Command Center</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -51,6 +51,12 @@
         </label>
         <button id="addWeekBtn" class="btn-primary">+ Add week</button>
       </div>
+    </div>
+    <div class="cal-header" style="margin-bottom:14px;">
+      <button id="rosterPrevMonth" class="icon-btn">&larr;</button>
+      <div class="cal-title"><h1 id="rosterMonthLabel" style="font-size:18px;">—</h1></div>
+      <button id="rosterNextMonth" class="icon-btn">&rarr;</button>
+      <button id="rosterShowAllBtn" class="btn-secondary">Show all weeks</button>
     </div>
     <div id="rosterList" class="roster-list">
       <!-- rendered by app.js -->
@@ -116,6 +122,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

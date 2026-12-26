@@ -341,14 +341,36 @@ function weekDateDisplay(wk) {
   return toISO(d);
 }
 
+let rosterMonth = new Date();
+rosterMonth.setDate(1);
+let rosterShowAll = false;
+
 function renderRoster() {
+  $("#rosterMonthLabel").textContent = rosterShowAll
+    ? "All weeks"
+    : rosterMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  $("#rosterShowAllBtn").textContent = rosterShowAll ? "Show by month" : "Show all weeks";
+  $("#rosterPrevMonth").style.visibility = rosterShowAll ? "hidden" : "visible";
+  $("#rosterNextMonth").style.visibility = rosterShowAll ? "hidden" : "visible";
+
   const list = $("#rosterList");
   list.innerHTML = "";
-  const sorted = [...state.weeks].sort((a, b) => a.wk - b.wk);
+  let sorted = [...state.weeks].sort((a, b) => a.wk - b.wk);
+  if (!rosterShowAll) {
+    sorted = sorted.filter((w) => {
+      const d = fromISO(w.date || weekDateDisplay(w.wk));
+      return d.getFullYear() === rosterMonth.getFullYear() && d.getMonth() === rosterMonth.getMonth();
+    });
+  }
+  if (sorted.length === 0) {
+    list.innerHTML = `<p class="muted">No weeks ${rosterShowAll ? "yet" : "in this month"}.</p>`;
+    return;
+  }
   sorted.forEach((w) => {
     const card = document.createElement("div");
     card.className = "week-card " + (w.wk % 2 === 1 ? "odd" : "even");
     const dateStr = w.date || weekDateDisplay(w.wk);
+    const tasks = w.tasks || [];
     card.innerHTML = `
       <div class="week-head">
         <span>WK ${w.wk}</span><span>${dateStr}</span>
@@ -357,18 +379,20 @@ function renderRoster() {
           <button data-act="del">Delete</button>
         </div>
       </div>
-      ${(w.segments || []).map((seg) => `
-        <div class="seg-block">
+      <div class="seg-block">
+        ${(w.segments || []).map((seg) => `
           <div class="seg-title">${seg.segment || "(segment)"}</div>
           <div class="seg-topic">${seg.topic || ""}</div>
-          <table class="task-table">
-            <thead><tr><th>Task</th><th>Person In-Charge</th><th>Assistant PIC</th></tr></thead>
-            <tbody>
-              ${(seg.tasks || []).map((t) => `<tr><td>${t.role}</td><td>${t.pic || ""}</td><td>${t.assistant || ""}</td></tr>`).join("")}
-            </tbody>
-          </table>
-        </div>
-      `).join("")}
+        `).join("")}
+      </div>
+      <div class="seg-block">
+        <table class="task-table">
+          <thead><tr><th>Task</th><th>Person In-Charge</th><th>Assistant PIC</th></tr></thead>
+          <tbody>
+            ${tasks.map((t) => `<tr><td>${t.role}</td><td>${t.pic || ""}</td><td>${t.assistant || ""}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
     `;
     card.querySelector('[data-act="edit"]').addEventListener("click", () => openWeekModal(w));
     card.querySelector('[data-act="del"]').addEventListener("click", async () => {
@@ -382,7 +406,10 @@ function emptyTask(role = "") {
   return { role, pic: "", assistant: "" };
 }
 function emptySegment() {
-  return { segment: state.segments[0] || "", topic: "", tasks: state.taskRoles.map((r) => emptyTask(r)) };
+  // A segment is just "what's being covered this Sunday" (name + topic).
+  // The task roster (who's doing what) is shared across the whole week,
+  // not duplicated per segment — see weekTasksHTML / week-level `tasks`.
+  return { segment: state.segments[0] || "", topic: "" };
 }
 
 function segmentFormHTML(seg, segIdx) {
@@ -392,16 +419,7 @@ function segmentFormHTML(seg, segIdx) {
       <select class="segSelect">${segmentOptions(seg.segment)}</select>
       <label>Topic</label>
       <input type="text" class="segTopic" value="${(seg.topic || "").replace(/"/g, "&quot;")}">
-      <label>Tasks</label>
-      <div class="role-row-header">
-        <span>Task / Role</span><span>Person In-Charge</span><span>Assistant PIC</span><span></span>
-      </div>
-      <div class="taskRows">
-        ${seg.tasks.map((t, ti) => taskRowHTML(t, ti)).join("")}
-      </div>
-      <button type="button" class="btn-secondary addTaskRow" style="margin-top:4px;">+ Add task row</button>
-      <button type="button" class="btn-secondary removeSeg" style="margin-top:4px;float:right;color:#c0392b;">Remove segment</button>
-      <div style="clear:both;"></div>
+      <button type="button" class="btn-secondary removeSeg" style="margin-top:8px;color:#c0392b;">Remove segment</button>
     </div>
   `;
 }
@@ -416,13 +434,26 @@ function taskRowHTML(t, ti) {
   `;
 }
 
+function weekTasksHTML(tasks) {
+  return `
+    <label>Tasks for this Sunday (shared across all segments above)</label>
+    <div class="role-row-header">
+      <span>Task / Role</span><span>Person In-Charge</span><span>Assistant PIC</span><span></span>
+    </div>
+    <div id="weekTaskRows">${tasks.map((t, ti) => taskRowHTML(t, ti)).join("")}</div>
+    <button type="button" class="btn-secondary" id="addWeekTaskBtn" style="margin-top:4px;">+ Add task row</button>
+  `;
+}
+
 function openWeekModal(existing) {
   const w = existing ? JSON.parse(JSON.stringify(existing)) : {
     wk: state.weeks.length ? Math.max(...state.weeks.map((x) => x.wk)) + 1 : 1,
     date: "",
     segments: [emptySegment()],
+    tasks: state.taskRoles.map((r) => emptyTask(r)),
   };
   if (!w.date) w.date = weekDateDisplay(w.wk);
+  if (!w.tasks) w.tasks = state.taskRoles.map((r) => emptyTask(r)); // older docs saved before this change
 
   showModal(`
     <h2>${existing ? `Edit Week ${w.wk}` : "Add Week"}</h2>
@@ -430,78 +461,91 @@ function openWeekModal(existing) {
     <input type="number" id="wWk" value="${w.wk}" min="1">
     <label>Date</label>
     <input type="date" id="wDate" value="${w.date}">
+    <label>Segments covered this Sunday</label>
     <div id="segsContainer">${w.segments.map((s, i) => segmentFormHTML(s, i)).join("")}</div>
     <button type="button" class="btn-secondary" id="addSegBtn">+ Add segment</button>
+    <div id="weekTasksContainer">${weekTasksHTML(w.tasks)}</div>
     <div class="modal-actions">
       <button class="btn-secondary" id="wCancel" type="button">Cancel</button>
       <button class="btn-primary" id="wSave" type="button">Save week</button>
     </div>
   `, (modal) => {
     let segments = w.segments;
+    let tasks = w.tasks;
 
-    function rebindTaskRowButtons(segEl, segIdx) {
-      segEl.querySelectorAll(".addTaskRow").forEach((b) => b.onclick = () => {
-        syncFromDOM();
-        segments[segIdx].tasks.push(emptyTask());
-        renderSegments();
-      });
-      segEl.querySelectorAll(".delTaskRow").forEach((b) => b.onclick = (e) => {
-        syncFromDOM();
-        const row = e.target.closest(".role-row");
-        const ti = Number(row.dataset.task);
-        segments[segIdx].tasks.splice(ti, 1);
-        renderSegments();
-      });
+    function rebindSegButtons(segEl, segIdx) {
       segEl.querySelector(".removeSeg").onclick = () => {
-        syncFromDOM();
+        syncSegmentsFromDOM();
         segments.splice(segIdx, 1);
         renderSegments();
       };
     }
 
-    // Reads current form values back into the `segments` array. Only safe to
-    // call when the DOM still has exactly one .seg-edit / .role-row per
-    // entry in `segments` (i.e. before any add/remove changes the array length).
-    function syncFromDOM() {
+    function syncSegmentsFromDOM() {
       modal.querySelectorAll(".seg-edit").forEach((segEl, segIdx) => {
         if (!segments[segIdx]) return;
         segments[segIdx].segment = segEl.querySelector(".segSelect").value;
         segments[segIdx].topic = segEl.querySelector(".segTopic").value;
-        segEl.querySelectorAll(".role-row").forEach((rowEl, ti) => {
-          if (!segments[segIdx].tasks[ti]) return;
-          segments[segIdx].tasks[ti] = {
-            role: rowEl.querySelector(".taskRole").value,
-            pic: rowEl.querySelector(".taskPic").value,
-            assistant: rowEl.querySelector(".taskAssist").value,
-          };
-        });
       });
     }
 
-    // Rebuilds the segment form HTML from the current `segments` array.
-    // Does NOT read the DOM first — call syncFromDOM() beforehand if you
-    // need to capture in-progress edits before a structural change.
     function renderSegments() {
       const container = modal.querySelector("#segsContainer");
       container.innerHTML = segments.map((s, i) => segmentFormHTML(s, i)).join("");
-      container.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindTaskRowButtons(segEl, i));
+      container.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindSegButtons(segEl, i));
     }
 
-    modal.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindTaskRowButtons(segEl, i));
+    function syncTasksFromDOM() {
+      modal.querySelectorAll("#weekTaskRows .role-row").forEach((rowEl, ti) => {
+        if (!tasks[ti]) return;
+        tasks[ti] = {
+          role: rowEl.querySelector(".taskRole").value,
+          pic: rowEl.querySelector(".taskPic").value,
+          assistant: rowEl.querySelector(".taskAssist").value,
+        };
+      });
+    }
+
+    function renderTasks() {
+      const rows = modal.querySelector("#weekTaskRows");
+      rows.innerHTML = tasks.map((t, ti) => taskRowHTML(t, ti)).join("");
+      bindTaskRowButtons();
+    }
+
+    function bindTaskRowButtons() {
+      modal.querySelectorAll("#weekTaskRows .delTaskRow").forEach((b) => b.onclick = (e) => {
+        syncTasksFromDOM();
+        const row = e.target.closest(".role-row");
+        const ti = Number(row.dataset.task);
+        tasks.splice(ti, 1);
+        renderTasks();
+      });
+    }
+
+    modal.querySelectorAll(".seg-edit").forEach((segEl, i) => rebindSegButtons(segEl, i));
+    bindTaskRowButtons();
 
     modal.querySelector("#addSegBtn").addEventListener("click", () => {
-      syncFromDOM();
+      syncSegmentsFromDOM();
       segments.push(emptySegment());
       renderSegments();
     });
 
+    modal.querySelector("#addWeekTaskBtn").addEventListener("click", () => {
+      syncTasksFromDOM();
+      tasks.push(emptyTask());
+      renderTasks();
+    });
+
     modal.querySelector("#wCancel").addEventListener("click", closeModal);
     modal.querySelector("#wSave").addEventListener("click", async () => {
-      syncFromDOM();
+      syncSegmentsFromDOM();
+      syncTasksFromDOM();
       const payload = {
         wk: Number(modal.querySelector("#wWk").value),
         date: modal.querySelector("#wDate").value,
         segments,
+        tasks,
       };
       if (existing) {
         await updateDoc(doc(db, "weeks", existing.id), payload);
@@ -513,6 +557,18 @@ function openWeekModal(existing) {
   });
 }
 $("#addWeekBtn").addEventListener("click", () => openWeekModal(null));
+$("#rosterPrevMonth").addEventListener("click", () => {
+  rosterMonth.setMonth(rosterMonth.getMonth() - 1);
+  renderRoster();
+});
+$("#rosterNextMonth").addEventListener("click", () => {
+  rosterMonth.setMonth(rosterMonth.getMonth() + 1);
+  renderRoster();
+});
+$("#rosterShowAllBtn").addEventListener("click", () => {
+  rosterShowAll = !rosterShowAll;
+  renderRoster();
+});
 
 function listenRoster() {
   onSnapshot(collection(db, "weeks"), (snap) => {
