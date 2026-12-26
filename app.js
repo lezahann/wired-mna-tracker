@@ -525,7 +525,7 @@ function renderProduction() {
       <td><span class="status-pill ${statusClass}">${p.status || "Not Started"}</span></td>
       <td>${p.driveLink ? `<a href="${p.driveLink}" target="_blank" rel="noopener">Link</a>` : ""}</td>
       <td>${p.notes || ""}</td>
-      <td><button data-act="edit">Edit</button> <button data-act="del">Del</button></td>
+      <td class="row-actions"><button class="btn-secondary" data-act="edit">Edit</button><button class="btn-secondary danger" data-act="del">Del</button></td>
     `;
     tr.querySelector('[data-act="edit"]').addEventListener("click", () => openProdModal(p));
     tr.querySelector('[data-act="del"]').addEventListener("click", async () => {

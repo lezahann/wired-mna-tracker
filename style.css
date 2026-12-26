@@ -158,6 +158,17 @@ h2 { font-size: 15px; margin: 0 0 10px; color: var(--navy); }
 .data-table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .data-table th, .data-table td { padding: 9px 12px; font-size: 13px; border-bottom: 1px solid var(--border); text-align: left; }
 .data-table th { background: var(--navy); color: #fff; font-size: 11.5px; }
+.data-table td.row-actions { white-space: nowrap; }
+.data-table .row-actions button {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  margin-right: 6px;
+}
+.data-table .row-actions button:last-child { margin-right: 0; }
+.data-table .row-actions button.danger { color: #c0392b; border-color: #e6b3ad; }
+.data-table .row-actions button.danger:hover { background: #fdecea; }
 .status-pill { padding: 3px 9px; border-radius: 12px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .status-Not-Started { background: #f1f1f1; color: #555; }
 .status-In-Progress { background: #fff3cd; color: #8a6d00; }
