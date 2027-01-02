@@ -46,7 +46,11 @@ const monthKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
 function showModal(html, onMount) {
   const backdrop = $("#modalBackdrop");
   const modal = $("#modal");
-  modal.innerHTML = html;
+  // Every modal gets this corner ✕ automatically — clicking outside the
+  // modal no longer closes it (accidental clicks were losing in-progress
+  // form input), so this is the one always-available way to dismiss.
+  modal.innerHTML = `<button type="button" class="modal-x" title="Close">✕</button>${html}`;
+  modal.querySelector(".modal-x").addEventListener("click", closeModal);
   backdrop.classList.add("open");
   if (onMount) onMount(modal);
 }
@@ -54,9 +58,9 @@ function closeModal() {
   $("#modalBackdrop").classList.remove("open");
   $("#modal").innerHTML = "";
 }
-$("#modalBackdrop").addEventListener("click", (e) => {
-  if (e.target.id === "modalBackdrop") closeModal();
-});
+// Clicking outside the modal (on the dark backdrop) no longer closes it —
+// accidental clicks while filling a form were closing it and losing input.
+// Use the Cancel/Close button or the ✕ to dismiss instead.
 
 // Styled replacement for the browser's native confirm() box. Uses its own
 // standalone overlay (not the shared #modalBackdrop) so it can safely pop up
